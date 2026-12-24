@@ -1,0 +1,9 @@
+data/
+results/eventlogs/
+results/test-runs.jsonl
+__pycache__/
+.DS_Store
+# Working notes, kept local
+/PLAN.md
+/CLAUDE.md
+/progress.md
