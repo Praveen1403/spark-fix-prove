@@ -132,6 +132,13 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.finding(eventlog.Join("LeftOuter", big, small), {}).problem, "P2")
         self.assertIsNone(self.finding(eventlog.Join("FullOuter", small, small), {}))
 
+    def test_sizes(self):
+        for text, wanted in (("-1", -1), ("10485760", 10 * diagnose.MB), ("10MB", 10 * diagnose.MB),
+                             ("1p", 1024 ** 5), ("1pb", 1024 ** 5)):
+            self.assertEqual(diagnose.size(text), wanted)
+        with self.assertRaises(eventlog.LogError):
+            diagnose.size("10mib")
+
     def test_broadcast_change_depends_on_what_was_in_force(self):
         join = eventlog.Join("Inner", 10**9, 1000)
         self.assertEqual(self.finding(join, {diagnose.BROADCAST: "-1"}).change,

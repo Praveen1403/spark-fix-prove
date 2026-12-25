@@ -13,9 +13,10 @@ def fix(job):
     print(diagnose.report(finding))
     if finding is None:
         return "no problem found"
-    if not finding.change:
+    old = prove.old_settings(job)
+    if all(old.get(k) == v for k, v in finding.change.items()):  # nothing to change, or already set
         return "no allowed fix left"
-    proof = prove.prove(job, prove.old_settings(job), finding.change)
+    proof = prove.prove(job, old, finding.change)
     for r in proof.runs:
         print(f"  pair {r.pair or 'warm-up'}: {r.version} {r.ms} ms {r.status}")
     print(f"{proof.verdict}: {proof.reason}", flush=True)

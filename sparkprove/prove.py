@@ -27,6 +27,7 @@ TIMEOUT_S = 3600
 # these differ between any two runs; every other setting must not, or the fix is not the only cause
 PER_RUN = {"spark.app.id", "spark.app.startTime", "spark.app.submitTime", "spark.driver.port",
            "spark.driver.host", "spark.eventLog.dir"}
+REDACTED = "*********(redacted)"  # what Spark logs instead of a password
 
 # version: "old" or "new". pair: 0 is the warm-up. position: 1 or 2 in its pair.
 # status: "ok", "failed" (the job's fault) or "unusable" (ran, but the measurement can't be trusted)
@@ -67,8 +68,10 @@ def tail(done):
 def wrong_settings(log, settings, others):
     """What shows that a run did not use exactly these settings, or None."""
     for key in sorted({*settings, *ALLOWED}):  # a setting nobody asked for is wrong too
-        if log.env.get(key) != settings.get(key):
-            return f"{key} was {log.env.get(key)}, not {settings.get(key)}"
+        seen, wanted = log.env.get(key), settings.get(key)
+        if seen != wanted and (seen != REDACTED or key in ALLOWED):
+            # other values may be secret, and this text is recorded
+            return f"{key} was {seen}, not {wanted}" if key in ALLOWED else f"{key} did not apply as given"
     if not log.sql_jobs:
         return "no SQL query ran, so the settings had nothing to act on"
     for key in set(ALLOWED) & set(settings):  # the job's own code can still change these per query
@@ -190,6 +193,8 @@ def new_id(job):
 
 def save(record, kind, proof, job, **values):
     record.parent.mkdir(parents=True, exist_ok=True)
+    if "settings" in values:  # a .conf can hold passwords under any name, and the record is tracked by git
+        values["settings"] = {k: v if k in ALLOWED else "(not recorded)" for k, v in values["settings"].items()}
     row = {"kind": kind, "proof": proof, "job": job, "at": datetime.now(timezone.utc).isoformat(), **values}
     with record.open("a") as f:
         f.write(json.dumps(row) + "\n")
@@ -205,6 +210,8 @@ def scratch():
     try:
         yield folder
     finally:
+        # Ctrl-C stops only the docker command, not the job in the container; its command line names the folder
+        inside("pkill", "-KILL", "-f", "--", folder)
         gone = inside("rm", "-rf", "--", folder)
         if gone.returncode:
             print(f"warning: {folder} is still in the container, {tail(gone)}", file=sys.stderr)
@@ -217,11 +224,17 @@ def look(job, record=RECORD):
     """
     old, look_id = old_settings(job), new_id(job)
     logs = LOGS / look_id
-    with scratch() as folder:
-        status, ms, wall, error = measure(job, old, f"{folder}/look", logs, [])
-    finding = diagnose.diagnose(eventlog.latest(logs)) if status == "ok" else None
-    save(record, "diagnosis", look_id, job, settings=old, status=status, ms=ms, wall_ms=wall, error=error,
-         finding=finding and finding._asdict())
+    status, ms, wall, error, finding = "unusable", None, None, "interrupted", None
+    try:
+        with scratch() as folder:
+            status, ms, wall, error = measure(job, old, f"{folder}/look", logs, [])
+        if status == "ok":
+            error = "not diagnosed"
+            finding = diagnose.diagnose(eventlog.latest(logs))
+            error = None
+    finally:  # an interrupted run is recorded too
+        save(record, "diagnosis", look_id, job, settings=old, status=status, ms=ms, wall_ms=wall, error=error,
+             finding=finding and finding._asdict())
     if status != "ok":
         raise RuntimeError(f"{job} can't be diagnosed: {error}")
     return finding

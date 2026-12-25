@@ -82,6 +82,14 @@ class Settings(unittest.TestCase):
         self.assertIsNone(self.check({**OLD, "spark.app.id": "2"}, [OLD], [{}]))
         self.assertIn("spark.x", self.check({**OLD, "spark.x": "2"}, [OLD], [{"spark.x": "1"}]))
 
+    def test_passwords(self):
+        wanted = {**OLD, "spark.my.password": "hunter2"}
+        check = lambda seen: prove.wrong_settings(
+            eventlog.Run(4, [], 1, {**OLD, "spark.my.password": seen}, [OLD]), wanted, [])
+        self.assertIsNone(check(prove.REDACTED))
+        self.assertIn("did not apply", check("other"))
+        self.assertNotIn("hunter2", check("other"))
+
 
 class Loop(unittest.TestCase):
     """prove() with Spark and Docker replaced."""

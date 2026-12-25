@@ -1,6 +1,7 @@
 """Changed rows, clocks and crashes are never kept: real Spark runs of tests/jobs/probe.py. Needs `make up`."""
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -16,15 +17,21 @@ EXPECTED = {  # mode: (verdict, words in the reason)
     "crash": ("rejected", "probe: crash on purpose"),
     "override": ("cannot_prove", "the job itself set"),
 }
-failed = []
-for mode, (verdict, words) in EXPECTED.items():
+
+
+def check(mode):
+    verdict, words = EXPECTED[mode]
     start = time.monotonic()
     proof = prove.prove("tests/jobs/probe", {PARTITIONS: "3", "spark.probe.mode": mode}, {PARTITIONS: "2"},
                         ROOT / "results" / "test-runs.jsonl")
     good = proof.verdict == verdict and words in proof.reason
-    print("PASS" if good else "FAIL", mode, f"{time.monotonic() - start:.0f}s", proof.verdict, "-", proof.reason)
-    print("    app ms:", [(r.version, r.ms) for r in proof.runs], flush=True)
-    if not good:
-        failed.append(mode)
+    print("PASS" if good else "FAIL", mode, f"{time.monotonic() - start:.0f}s", proof.verdict, "-", proof.reason,
+          "\n    app ms:", [(r.version, r.ms) for r in proof.runs], flush=True)
+    return good
+
+
+# two at a time: the container has 4 GB, and the probe's 3 second wait is far more than they disturb each other
+with ThreadPoolExecutor(2) as pool:
+    failed = [mode for mode, good in zip(EXPECTED, pool.map(check, EXPECTED)) if not good]
 left = prove.inside("sh", "-c", "ls -d /tmp/sparkprove.* 2>/dev/null").stdout
 assert not failed and not left, f"wrong: {failed}, left behind: {left}"

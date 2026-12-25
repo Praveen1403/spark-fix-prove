@@ -42,8 +42,11 @@ def on(conf, key):
 
 def size(text):
     """Spark byte size such as -1, 10485760 or 10MB."""
-    number, unit = re.fullmatch(r"(-?\d+)\s*([kmgt]?)b?", text.strip().lower()).groups()
-    return int(number) * 1024 ** " kmgt".index(unit or " ")
+    match = re.fullmatch(r"(-?\d+)\s*([kmgtp]?)b?", text.strip().lower())
+    if not match:
+        raise eventlog.LogError(f"can't read the size {text!r}")
+    number, unit = match.groups()
+    return int(number) * 1024 ** " kmgtp".index(unit or " ")
 
 
 def mb(n):

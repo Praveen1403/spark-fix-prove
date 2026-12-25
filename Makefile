@@ -26,7 +26,7 @@ fix-all:
 	@$(PYTHON) -m sparkprove.cli fix $(JOBS)
 test:
 	$(PYTHON) -m unittest discover -s tests -v
-# real Spark runs of a job that misbehaves on purpose, about 6 minutes; needs `make up`
+# real Spark runs of a job that misbehaves on purpose, about 4 minutes; needs `make up`
 test-spark:
 	$(EXEC) /opt/spark/bin/spark-submit --master 'local[4]' --conf spark.ui.enabled=false tests/check_compare.py
 	$(PYTHON) tests/check_proof.py

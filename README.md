@@ -39,7 +39,7 @@ Seconds, in the order of the pairs. No timed run is left out.
 | `stubborn_skew` | old | 7.09 | 7.07 | 7.07 | 7.10 | 7.24 | 7.09 |
 | | new | 6.92 | 6.97 | 6.86 | 7.10 | 7.04 | 6.97 |
 
-The raw record, with the warm-up runs, the settings and the exact milliseconds, is in [results/runs.jsonl](results/runs.jsonl). `make test` works out every verdict in it again.
+The raw record, with the warm-up runs, the tested settings and the exact milliseconds, is in [results/runs.jsonl](results/runs.jsonl). `make test` works out every verdict in it again.
 
 ## Repeat one kept and one rejected result
 
@@ -69,7 +69,7 @@ p1_skew_join         kept
 stubborn_skew        rejected
 ```
 
-Your times will differ. Your runs are added to `results/runs.jsonl`.
+Your times will differ. Your runs are added to `results/runs.jsonl`. It holds the values of the five settings this tool can change, but only the names of any others, because a `.conf` can contain passwords.
 
 ### Other commands
 
@@ -79,7 +79,7 @@ Your times will differ. Your runs are added to `results/runs.jsonl`.
 | `make run JOB=<name>` | runs a job once with its old settings |
 | `make diagnose JOB=<name or path to an event log>` | names the problem in the newest log of `make run`, or in any log you have. Changes nothing |
 | `make test` | the fast tests, without Docker |
-| `make test-spark` | real Spark runs of a job that misbehaves on purpose, about 6 minutes; needs `make up` |
+| `make test-spark` | real Spark runs of a job that misbehaves on purpose, about 4 minutes; needs `make up` |
 
 **Your own job:** put `my_job.py` and `my_job.conf` (its current settings) in `jobs/` and its data in the project folder, which the job sees as `/work`. The job must be PySpark, run SQL or DataFrame queries, and write Parquet to the folder given by `--output`. It must not write anywhere else, because it is run 12 times.
 
@@ -114,6 +114,9 @@ If the old settings don't give the same rows twice, the answer is `cannot_prove`
 - **One laptop is not a cluster.** These speedups won't carry over exactly. All runs were made on one Apple M5 Mac with 4 cores and 4 GB for Spark, with a browser and an editor open.
 - **The samples are built to have these problems.** Modern Spark avoids many of them by default, so the jobs carry old settings, as can happen after an upgrade.
 - **Only these four problems** and five settings. No memory or cluster settings, no streaming, no changes to job code.
+- **Rows are compared, not their order** or the number of output files. If your job must write sorted output, check that yourself.
+- **`spark.master` can't be set in a `.conf`:** the tool always uses 4 local cores, and refuses the job.
+- **Disk space:** a full `make fix-all` leaves about 400 MB of event logs in `results/eventlogs/`. You can delete them.
 - **Only one problem at a time:** the first one that its rules find.
 - **Parquet output only,** without map or variant columns. Anything else is `cannot_prove`.
 - **A job that writes today's date** gives the same rows all day, so the tool can't see that it uses the clock.

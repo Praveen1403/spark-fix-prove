@@ -22,7 +22,8 @@ class Fix(unittest.TestCase):
         return failed, proved, out.getvalue()
 
     def test_healthy_or_unfixable_jobs_are_not_proved(self):
-        for finding, words in ((None, "no problem found"), (FINDING._replace(change={}), "no allowed fix left")):
+        for finding, words in ((None, "no problem found"), (FINDING._replace(change={}), "no allowed fix left"),
+                               (FINDING._replace(change={PARTITIONS: "2"}), "no allowed fix left")):  # already 2
             failed, proved, out = self.go([finding])
             self.assertFalse(failed)
             proved.assert_not_called()
@@ -54,7 +55,7 @@ class Look(unittest.TestCase):
             self.commands.append(command)
             return subprocess.CompletedProcess(command, 0, "/tmp/sparkprove.abcdefghij\n", "")
 
-        with mock.patch.object(prove, "inside", inside), mock.patch.object(prove, "measure", return_value=measured), \
+        with mock.patch.object(prove, "inside", inside), mock.patch.object(prove, "measure", side_effect=[measured]), \
                 mock.patch.object(prove.eventlog, "latest"), \
                 mock.patch.object(prove.diagnose, "diagnose", return_value=FINDING):
             return prove.look("p4_few_partitions", self.record)
@@ -63,7 +64,21 @@ class Look(unittest.TestCase):
         self.assertEqual(self.go(("ok", 5, 9, None)), FINDING)
         row = json.loads(self.record.read_text())
         self.assertEqual((row["kind"], row["ms"], row["finding"]["problem"]), ("diagnosis", 5, "P4"))
-        self.assertEqual(self.commands[-1][0], "rm")
+        # the job is stopped before its folder goes
+        self.assertEqual([c[0] for c in self.commands], ["mktemp", "pkill", "rm"])
+
+    def test_an_interrupted_run_is_recorded_and_stopped(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self.go(KeyboardInterrupt())
+        self.assertEqual(json.loads(self.record.read_text())["error"], "interrupted")
+        self.assertEqual([c[0] for c in self.commands], ["mktemp", "pkill", "rm"])
+
+    def test_only_the_five_settings_are_recorded(self):
+        secret = {PARTITIONS: "2", "spark.hadoop.fs.azure.account.key.x": "hunter2"}
+        with mock.patch.object(prove, "old_settings", return_value=secret):
+            self.go(("ok", 5, 9, None))
+        self.assertNotIn("hunter2", self.record.read_text())
+        self.assertEqual(json.loads(self.record.read_text())["settings"][PARTITIONS], "2")
 
     def test_a_failed_run_is_an_error_not_a_healthy_job(self):
         with self.assertRaisesRegex(RuntimeError, "boom"):
