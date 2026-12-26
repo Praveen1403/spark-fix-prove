@@ -47,9 +47,11 @@ The raw record, with the warm-up runs, the tested settings and the exact millise
 
 ## Repeat one kept and one rejected result
 
-You need a Mac, Docker with at least 5 GB of memory, [uv](https://docs.astral.sh/uv/getting-started/installation/) and `make`. The Spark image takes about 2 GB. You don't need Java or Spark.
+You need macOS or Linux, Docker with at least 5 GB of memory, [uv](https://docs.astral.sh/uv/getting-started/installation/) and `make`. The Spark image takes about 2 GB. You don't need Java or Spark.
 
-I only ran this on macOS. On Linux, the container's user may not be allowed to write to the project folder.
+I ran it on macOS (Apple M5), and on Ubuntu 24.04 (ARM) in a container with its own Docker Engine, not on an x86 computer. The published timings are from the Mac. On Linux, `data/` and `results/eventlogs/` belong to root, so you need `sudo` to delete them.
+
+On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and clone the project inside it, not under `/mnt/c`. I have not tested that.
 
 Run these in the project folder:
 

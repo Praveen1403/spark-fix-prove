@@ -4,6 +4,7 @@ services:
     image: apache/spark:4.3.0-python3@sha256:3dedc5c8665a6f472e2f0a3a828207a79a30785090ef325d3af219cb90a73d63
     command: ["sleep", "infinity"]
     init: true
+    user: root  # on Linux, Spark's own user may not write to the project folder
     cpus: 4
     mem_limit: 4g
     working_dir: /work

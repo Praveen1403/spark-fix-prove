@@ -1,0 +1,2 @@
+# scripts run in Linux containers, also when cloned with Git for Windows
+*.sh text eol=lf

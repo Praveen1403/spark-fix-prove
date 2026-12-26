@@ -7,7 +7,9 @@ shift 2
 case $job in */*) file=/work/$job ;; *) file=/work/jobs/$job ;; esac
 logs=${EVENTLOG_DIR:-/work/results/eventlogs/$(basename "$job")}
 mkdir -p "$logs"
-exec /opt/spark/bin/spark-submit --master 'local[4]' --driver-memory 2g \
+# Spark lets only its own user read a log; on Linux that is not the user who runs this tool
+trap 'chmod -R a+rX "$logs"' EXIT
+/opt/spark/bin/spark-submit --master 'local[4]' --driver-memory 2g \
   --properties-file "$file.conf" \
   --conf spark.ui.enabled=false \
   --conf spark.eventLog.enabled=true \
