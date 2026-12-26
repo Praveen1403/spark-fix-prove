@@ -106,11 +106,12 @@ def too_many(stage, cores):
 
 def too_few(stage, cores):
     spill, typical = sum(t.spill for t in stage.tasks), median(t.read for t in stage.tasks)
-    if not (spill > 0 and typical > TARGET_BYTES):
+    wanted = wanted_partitions(stage, cores)
+    if not (spill > 0 and typical > TARGET_BYTES and wanted > len(stage.tasks)):
         return None
     return Finding("P4", stage.id, {
         "tasks": len(stage.tasks), "median_partition_mb": mb(typical), "spill_mb": mb(spill),
-    }, {PARTITIONS: str(wanted_partitions(stage, cores))})
+    }, {PARTITIONS: str(wanted)})
 
 
 # order matters: a skewed task also spills, so skew is judged before too few partitions
@@ -118,13 +119,13 @@ RULES = (skew, no_broadcast, too_many, too_few)
 
 
 def judge(run):
-    """The first rule that fires, on the slowest stage it fires on; None if the run looks healthy."""
+    """The first rule that fires, on the slowest stage it fires on; None if the run looks healthy.
+
+    A problem that no allowed setting can fix is only named if there is none that can be fixed.
+    """
     stages = sorted(run.stages, key=lambda s: -sum(t.ms for t in s.tasks))
-    for rule in RULES:
-        for stage in stages:
-            if finding := rule(stage, run.cores):
-                return finding
-    return None
+    found = [finding for rule in RULES for stage in stages if (finding := rule(stage, run.cores))]
+    return next((f for f in found if f.change), found[0] if found else None)
 
 
 def diagnose(path):

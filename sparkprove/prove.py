@@ -93,7 +93,9 @@ def measure(job, settings, out, logs, others):
                   env=[f"EVENTLOG_DIR=/work/{logs.relative_to(ROOT)}"])
     wall = round((time.monotonic() - start) * 1000)
     if done.returncode:
-        return "failed", None, wall, tail(done)
+        # a job's own error text can hold passwords, and the record is tracked by git: show it, don't keep it
+        print(f"{job} failed, {tail(done)}", file=sys.stderr)
+        return "failed", None, wall, f"exit code {done.returncode}; its error was shown but not recorded"
     if inside("test", "-f", f"{out}/_SUCCESS").returncode:
         return "failed", None, wall, "no _SUCCESS file in the output, so it may be partial"
     found = [p for p in logs.glob("*") if not p.name.startswith(".")]

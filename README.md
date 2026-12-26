@@ -18,7 +18,11 @@ Seven sample jobs, run on 2026-12-24 with `make fix-all`:
 | `healthy_rollup` | none | nothing to fix | | | |
 | `healthy_join` | none | nothing to fix | | | |
 
-`stubborn_skew` is the reason this tool exists. Its log shows the same problem as `p1_skew_join`, and the usual advice is the same. But it uses a left join, where Spark can't split the skewed side, so the advice doesn't help.
+`stubborn_skew` is the reason this tool exists. Its log shows the same problem as `p1_skew_join`, and the usual advice is the same. But it uses a left join, where Spark can't split the skewed side, so the advice doesn't help this job as it is set up.
+
+The two jobs differ in one more way: `p1_skew_join` has 200 shuffle partitions, `stubborn_skew` only 16. The fix also turns on adaptive execution, which merges small partitions. In the logs of one `p1_skew_join` pair, about a third of the time saved came from that merging, not from splitting the skew.
+
+The partition count matters for the result. I also ran `stubborn_skew` once with 200 partitions instead of 16, and the same fix was **kept**: 8.86 s before, 6.57 s after, faster in 5 of 5 pairs. Spark still can't split the skewed side of this join, so that gain most likely comes from merging small partitions. So "rejected" is about this job with these settings, not about every left join. This extra run is not saved in the repo.
 
 `p4_few_partitions` only just passed the 10% limit. Another run could reject it.
 
@@ -69,7 +73,7 @@ p1_skew_join         kept
 stubborn_skew        rejected
 ```
 
-Your times will differ. Your runs are added to `results/runs.jsonl`. It holds the values of the five settings this tool can change, but only the names of any others, because a `.conf` can contain passwords.
+Your times will differ. Your runs are added to `results/runs.jsonl`. It holds the values of the five settings this tool can change, but only the names of any others, because a `.conf` can contain passwords. For the same reason, a failed job's error is shown on screen but not saved.
 
 ### Other commands
 
@@ -111,16 +115,17 @@ If the old settings don't give the same rows twice, the answer is `cannot_prove`
 
 ## Limits
 
-- **One laptop is not a cluster.** These speedups won't carry over exactly. All runs were made on one Apple M5 Mac with 4 cores and 4 GB for Spark, with a browser and an editor open.
+- **One laptop is not a cluster.** These speedups won't carry over exactly. All runs were made on one Apple M5 Mac with 4 cores and 2 GB for Spark, in a container of at most 4 GB, with a browser and an editor open.
 - **The samples are built to have these problems.** Modern Spark avoids many of them by default, so the jobs carry old settings, as can happen after an upgrade.
 - **Only these four problems** and five settings. No memory or cluster settings, no streaming, no changes to job code.
 - **Rows are compared, not their order** or the number of output files. If your job must write sorted output, check that yourself.
-- **`spark.master` can't be set in a `.conf`:** the tool always uses 4 local cores, and refuses the job.
+- **`spark.master` and `spark.driver.memory` can't be set in a `.conf`:** the tool always uses 4 local cores and 2 GB, and refuses the job.
 - **Disk space:** a full `make fix-all` leaves about 400 MB of event logs in `results/eventlogs/`. You can delete them.
-- **Only one problem at a time:** the first one that its rules find.
+- **Only one problem at a time:** the first one its rules find that a setting can fix.
+- **A busy machine can fool it.** In a simulation, a change with no effect was wrongly kept in about 2 of 1,000 tries when run times varied by 5%, but in about 1 of 20 when they varied by 10%. If the old times are far apart, close other programs and repeat.
 - **Parquet output only,** without map or variant columns. Anything else is `cannot_prove`.
 - **A job that writes today's date** gives the same rows all day, so the tool can't see that it uses the clock.
-- **Event logs** must be plain or zstd, complete, and from a job that succeeded.
+- **Event logs** must be plain or zstd, complete, from Spark 3.2 or newer, and from a job that succeeded.
 
 ## Versions
 

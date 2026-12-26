@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import subprocess
 import tempfile
@@ -89,6 +91,59 @@ class Settings(unittest.TestCase):
         self.assertIsNone(check(prove.REDACTED))
         self.assertIn("did not apply", check("other"))
         self.assertNotIn("hunter2", check("other"))
+
+
+class Measure(unittest.TestCase):
+    """measure() and compare() with only the container replaced."""
+
+    def go(self, code=0, success=0, logs=1, log=None, wall=9.0):
+        folder = tempfile.TemporaryDirectory(dir=prove.ROOT)
+        self.addCleanup(folder.cleanup)
+        for n in range(logs):
+            (Path(folder.name) / f"log{n}").touch()
+
+        def inside(*command, env=()):
+            if command[0] == "test":
+                return subprocess.CompletedProcess(command, success, "", "")
+            return subprocess.CompletedProcess(command, code, "cannot connect jdbc:x?password=hunter2", "")
+
+        shown = io.StringIO()
+        with mock.patch.object(prove, "inside", inside), contextlib.redirect_stderr(shown), \
+                mock.patch.object(prove.time, "monotonic", side_effect=[0.0, wall]), \
+                mock.patch.object(prove.eventlog, "read", return_value=log or eventlog.Run(4, [], 5000, OLD, [OLD])):
+            result = prove.measure("p1_skew_join", OLD, "/tmp/x", Path(folder.name), [])
+        self.shown = shown.getvalue()
+        return result
+
+    def test_a_good_run(self):
+        self.assertEqual(self.go(), ("ok", 5000, 9000, None))
+
+    def test_a_failed_job_shows_its_error_but_does_not_record_it(self):
+        status, _, _, error = self.go(code=1)
+        self.assertEqual(status, "failed")
+        self.assertIn("exit code 1", error)
+        self.assertNotIn("hunter2", error)
+        self.assertIn("hunter2", self.shown)
+
+    def test_runs_that_do_not_count(self):
+        self.assertEqual(self.go(success=1)[0], "failed")  # no _SUCCESS file
+        self.assertEqual(self.go(logs=0)[0], "unusable")
+        self.assertEqual(self.go(logs=2)[0], "unusable")
+        self.assertEqual(self.go(wall=4.9)[0], "unusable")  # shorter than the application says
+        self.assertEqual(self.go(log=eventlog.Run(4, [], None, OLD, [OLD]))[0], "unusable")
+        self.assertEqual(self.go(log=eventlog.Run(4, [], 5000, {}, [OLD]))[0], "unusable")  # setting did not apply
+
+    def test_compare(self):
+        made = [r._replace(difference=None) for r in runs()][:3]
+        answer = {"rows": 7, "differences": {"/f/1-old": None, "/f/2-new": "rows differ"}}
+        done = subprocess.CompletedProcess((), 0, "noise\n" + json.dumps(answer), "")
+        with mock.patch.object(prove, "inside", return_value=done) as inside:
+            made, rows = prove.compare(made, "/f")
+        self.assertEqual(inside.call_args.args[-3:], ("/f/0-old", "/f/1-old", "/f/2-new"))
+        self.assertEqual(([r.difference for r in made], rows), (["", "", "rows differ"], 7))
+        with mock.patch.object(prove, "inside", return_value=subprocess.CompletedProcess((), 1, "", "bad")), \
+                self.assertRaises(prove.CannotCompare):
+            prove.compare(runs(run_1={"difference": None}), "/f")
 
 
 class Loop(unittest.TestCase):

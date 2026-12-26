@@ -14,7 +14,7 @@ EXPECTED = {  # mode: (verdict, words in the reason)
     "one_changed_row": ("rejected", "run 7: rows differ"),
     "one_duplicate_row": ("rejected", "0 only in the first output, 1 only in this one"),
     "clock": ("cannot_prove", "not repeatable"),
-    "crash": ("rejected", "probe: crash on purpose"),
+    "crash": ("rejected", "exit code 1"),
     "override": ("cannot_prove", "the job itself set"),
 }
 

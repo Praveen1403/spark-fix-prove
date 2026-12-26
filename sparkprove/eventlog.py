@@ -54,6 +54,8 @@ def files(path):
             raise LogError(f"{p}: compacted event logs have dropped events and can't be judged")
     if path.is_dir():
         parts.sort(key=lambda p: int(p.name.split("_")[1]))
+        if [int(p.name.split("_")[1]) for p in parts] != list(range(1, len(parts) + 1)):
+            raise LogError(f"{path}: the log is incomplete (a part is missing)")
     return parts
 
 
@@ -128,6 +130,7 @@ def read(path):
 
 
 def _read(path):
+    live = {}  # executor -> cores
     env, cores, started, ended, end_ms, result, sql_jobs = {}, 0, None, False, None, None, []
     stage_query, query_conf, joins = {}, {}, {}
     tasks, updates = {}, {}  # stage id -> {partition: Task}, stage id -> {partition: {accumulator: n}}
@@ -136,7 +139,14 @@ def _read(path):
         if kind == "SparkListenerEnvironmentUpdate":
             env = e["Spark Properties"]
         elif kind == "SparkListenerExecutorAdded":
-            cores += e["Executor Info"]["Total Cores"]
+            live[e.get("Executor ID", len(live))] = e["Executor Info"]["Total Cores"]
+            cores = max(cores, sum(live.values()))  # the most at one time: a replaced executor counts once
+        elif kind == "SparkListenerExecutorRemoved":
+            live.pop(e["Executor ID"], None)
+        elif kind == "SparkListenerLogStart":
+            version = e["Spark Version"]
+            if tuple(map(int, version.split(".")[:2])) < (3, 2):  # adaptive execution was off by default
+                raise LogError(f"{path}: written by Spark {version}; the rules need Spark 3.2 or newer")
         elif kind == "SparkListenerApplicationEnd":
             ended, end_ms = True, e.get("Timestamp")
         elif kind == "SparkListenerApplicationStart":

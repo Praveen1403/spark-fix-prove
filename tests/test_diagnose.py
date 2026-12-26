@@ -69,6 +69,32 @@ class Logs(unittest.TestCase):
         (folder / "appstatus_app").touch()
         self.assertEqual(diagnose.diagnose(folder).problem, "P1")
 
+    def test_rolled_log_with_a_missing_part_is_refused(self):
+        rows = lines("p1_skew_join")
+        for missing in (1, 2):
+            folder = self.tmp / f"missing_{missing}"
+            folder.mkdir()
+            for n in {1, 2, 3} - {missing}:
+                (folder / f"events_{n}_app").write_text("".join(r + "\n" for r in rows[(n - 1) * 20:][:20 if n < 3 else None]))
+            self.assertRefused(folder, "part is missing")
+
+    def test_spark_before_3_2_is_refused(self):  # adaptive execution was off by default
+        start = '{"Event":"SparkListenerLogStart","Spark Version":"%s"}'
+        rows = lines("p2_no_broadcast")
+        for version in ("2.4.8", "3.1.2"):
+            self.assertRefused(self.write([start % version] + rows), "3.2")
+        for version in ("3.2.0", "3.10.1", "4.3.0", "4.4.0-SNAPSHOT"):
+            self.assertEqual(diagnose.diagnose(self.write([start % version] + rows)).problem, "P2")
+
+    def test_a_replaced_executor_does_not_add_cores(self):
+        rows = [r for r in lines("p2_no_broadcast") if "SparkListenerExecutorAdded" not in r]
+        add = '{"Event":"SparkListenerExecutorAdded","Executor ID":"%s","Executor Info":{"Total Cores":4}}'
+        gone = '{"Event":"SparkListenerExecutorRemoved","Executor ID":"%s"}'
+        cores = lambda first, last=(): eventlog.read(self.write([*first, *rows[:-1], *last, rows[-1]])).cores
+        self.assertEqual(cores([add % 1, add % 2]), 8)
+        self.assertEqual(cores([add % 1, gone % 1, add % 2]), 4)
+        self.assertEqual(cores([add % 1, add % 2], [gone % 1, gone % 2]), 8)  # a cluster shutting down
+
     def assertRefused(self, path, words):
         with self.assertRaisesRegex(eventlog.LogError, words):
             eventlog.read(path)
@@ -145,6 +171,43 @@ class Rules(unittest.TestCase):
                          {diagnose.BROADCAST: "10485760"})
         self.assertEqual(self.finding(join, {diagnose.AQE: "false"}).change, {diagnose.AQE: "true"})
         self.assertEqual(self.finding(join, {diagnose.BROADCAST: "10MB"}).change, {})
+
+    def problem(self, tasks, conf=(), joins=()):
+        """tasks: (ms, MB read, MB spilled) each"""
+        made = [eventlog.Task(ms, int(read * diagnose.MB), int(spill * diagnose.MB), 0) for ms, read, spill in tasks]
+        found = diagnose.judge(eventlog.Run(4, [eventlog.Stage(0, dict(conf), made, list(joins))]))
+        return found and found.problem
+
+    def test_skew_limits(self):
+        join = [eventlog.Join("Inner", 10**9, 10**9)]
+        typical = [(100, 50, 0)] * 4
+        self.assertEqual(self.problem(typical + [(501, 257, 0)], joins=join), "P1")
+        self.assertIsNone(self.problem(typical + [(501, 256, 0)], joins=join))  # not over 256 MB
+        self.assertIsNone(self.problem(typical + [(500, 257, 0)], joins=join))  # not over 5 times slower
+        self.assertIsNone(self.problem([(100, 52, 0)] * 4 + [(501, 257, 0)], joins=join))  # not over 5 times larger
+        self.assertIsNone(self.problem(typical + [(501, 257, 0)]))  # no join
+        # a skewed task also spills: skew is named first
+        self.assertEqual(self.problem([(100, 65, 1)] * 4 + [(501, 400, 9)], {diagnose.AQE: "false"}, join), "P1")
+
+    def test_too_many_limits(self):
+        self.assertEqual(self.problem([(199, 0.9, 0)] * 1000), "P3")
+        self.assertIsNone(self.problem([(199, 0.9, 0)] * 999))
+        self.assertIsNone(self.problem([(200, 0.9, 0)] * 1000))
+        self.assertIsNone(self.problem([(199, 1, 0)] * 1000))
+
+    def test_too_few_limits(self):
+        self.assertEqual(self.problem([(900, 200, 1)] * 2), "P4")
+        self.assertIsNone(self.problem([(900, 200, 0)] * 2))  # no spill
+        self.assertIsNone(self.problem([(900, 64, 1)] * 2))  # small enough already
+        # a few full partitions among many empty ones: fewer partitions is not the fix
+        self.assertIsNone(self.problem([(900, 70, 1)] * 101 + [(1, 0, 0)] * 99))
+
+    def test_a_problem_without_a_fix_does_not_hide_one_with_a_fix(self):
+        task = eventlog.Task(10, 1, 0, 0)
+        stuck = eventlog.Stage(0, {}, [task], [eventlog.Join("Inner", 10**9, 1000)])
+        spills = eventlog.Stage(1, {}, [eventlog.Task(900, 900 * diagnose.MB, 1, 0)] * 2, [])
+        self.assertEqual(diagnose.judge(eventlog.Run(4, [stuck, spills])).problem, "P4")
+        self.assertEqual(diagnose.judge(eventlog.Run(4, [stuck])).problem, "P2")
 
 
 if __name__ == "__main__":
