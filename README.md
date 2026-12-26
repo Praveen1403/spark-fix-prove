@@ -1,10 +1,14 @@
 # Spark Fix and Prove
 
-"This setting should make the job faster" is a guess. This tool finds why a Spark job is slow, changes a setting, runs the old and new settings against each other, and keeps the change only if the job is clearly faster **and** the output is exactly the same.
+[![Tests](https://github.com/Praveen1403/spark-fix-prove/actions/workflows/test.yml/badge.svg)](https://github.com/Praveen1403/spark-fix-prove/actions/workflows/test.yml)
+
+**Find why a Spark job is slow, test the fix, and keep it only if the job is clearly faster and its output is exactly the same.**
+
+"This setting should make the job faster" is a guess. This tool reads the job's event log, names the problem, changes a setting and runs the old and new settings against each other.
 
 Everything runs on your own machine in Docker, with made-up data and only open-source software. The rules are fixed; there is no AI model in it.
 
-## Result
+## Results
 
 Seven sample jobs, run on 2026-12-24 with `make fix-all`:
 
@@ -18,13 +22,15 @@ Seven sample jobs, run on 2026-12-24 with `make fix-all`:
 | `healthy_rollup` | none | nothing to fix | | | |
 | `healthy_join` | none | nothing to fix | | | |
 
-`stubborn_skew` is the reason this tool exists. Its log shows the same problem as `p1_skew_join`, and the usual advice is the same. But it uses a left join, where Spark can't split the skewed side, so the advice doesn't help this job as it is set up.
+### Why one fix was rejected
 
-The two jobs differ in one more way: `p1_skew_join` has 200 shuffle partitions, `stubborn_skew` only 16. The fix also turns on adaptive execution, which merges small partitions. In the logs of one `p1_skew_join` pair, about a third of the time saved came from that merging, not from splitting the skew.
+`stubborn_skew` is the reason this tool exists. Its log shows the same problem as `p1_skew_join`, so the usual advice is the same. But it uses a left join, where Spark can't split the skewed side, and the fix does not make this job clearly faster.
 
-The partition count matters for the result. I also ran `stubborn_skew` once with 200 partitions instead of 16, and the same fix was **kept**: 8.86 s before, 6.57 s after, faster in 5 of 5 pairs. Spark still can't split the skewed side of this join, so that gain most likely comes from merging small partitions. So "rejected" is about this job with these settings, not about every left join. This extra run is not saved in the repo.
+How to read these results:
 
-`p4_few_partitions` only just passed the 10% limit. Another run could reject it.
+- **Partition count matters.** `p1_skew_join` has 200 shuffle partitions, `stubborn_skew` only 16. The fix also turns on adaptive execution, which merges small partitions. In the logs of one `p1_skew_join` pair, about a third of the time saved came from merging, not from splitting the skew.
+- **"Rejected" applies to this job with these settings,** not to every left join. In one extra test of `stubborn_skew` with 200 partitions, the same fix was **kept**: 8.86 s before, 6.57 s after, faster in 5 of 5 pairs. The gain most likely comes from merging small partitions. That test is not saved in this repository.
+- **`p4_few_partitions` only just passed the 10% limit.** Another run could reject it.
 
 ### Every run
 
@@ -45,15 +51,22 @@ Seconds, in the order of the pairs. No timed run is left out.
 
 The raw record, with the warm-up runs, the tested settings and the exact milliseconds, is in [results/runs.jsonl](results/runs.jsonl). `make test` works out every verdict in it again.
 
-## Repeat one kept and one rejected result
+## Requirements
 
-You need macOS or Linux, Docker with at least 5 GB of memory, [uv](https://docs.astral.sh/uv/getting-started/installation/) and `make`. The Spark image takes about 2 GB. You don't need Java or Spark.
+- Docker with at least 5 GB of memory. The Spark image takes about 2 GB on disk
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- `make`
+- Java and Spark are not needed
 
-I ran it on macOS (Apple M5), and on Ubuntu 24.04 (ARM) in a container with its own Docker Engine, not on an x86 computer. The published timings are from the Mac. On Linux, `data/` and `results/eventlogs/` belong to root, so you need `sudo` to delete them.
+| System | Status |
+|---|---|
+| macOS | Developed and tested here (Apple M5). The published timings are from this machine |
+| Linux | Tested on Ubuntu 24.04 (ARM), in a container with its own Docker Engine. On x86, only the fast tests run (on every push). `data/` and `results/eventlogs/` belong to root there, so deleting them needs `sudo` |
+| Windows | Not tested. Use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and clone the project into its own file system, not under `/mnt/c` |
 
-On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and clone the project inside it, not under `/mnt/c`. I have not tested that.
+## Quick start
 
-Run these in the project folder:
+This repeats one kept and one rejected result. Run every command from the project folder.
 
 ```sh
 make up
